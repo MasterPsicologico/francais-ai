@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, BookOpen, Copy, Languages, Mic, Volume2, Sparkles, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Copy, Languages, Mic, Volume2, Sparkles, RefreshCw, SlidersHorizontal, Activity, Trash2 } from "lucide-react";
 
 type Direction = "es-fr" | "fr-es";
 type Saved = { source: string; translation: string; date: number };
+type DiagnosticEvent = { id: number; at: string; elapsed: number; stage: string; detail: string; level: "info" | "success" | "warning" | "error"; duration?: number };
 type SpeechRecognitionResultLike = { readonly 0: { readonly transcript: string }; readonly isFinal: boolean };
 type SpeechRecognitionEventLike = { readonly results: ArrayLike<SpeechRecognitionResultLike> };
 type SpeechRecognitionErrorLike = { readonly error?: string };
@@ -18,7 +19,15 @@ export default function TranslatorApp() {
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
  const [history,setHistory]=useState<Saved[]>([]);
- const [tab,setTab]=useState<"translate"|"learn">("translate");
+ const [tab,setTab]=useState<"translate"|"learn"|"diagnostics">("translate");
+ const [diagnostics,setDiagnostics]=useState<DiagnosticEvent[]>([]);
+ const [liveDebounceMs,setLiveDebounceMs]=useState(350);
+ const [sessionStarted]=useState(()=>Date.now());
+ const [diagnosticCounter,setDiagnosticCounter]=useState(0);
+ function logDiagnostic(stage:string,detail:string,level:DiagnosticEvent["level"]="info",duration?:number){
+  const event:DiagnosticEvent={id:Date.now()+Math.random(),at:new Date().toLocaleTimeString(),elapsed:Date.now()-sessionStarted,stage,detail,level,duration};
+  setDiagnostics(items=>[event,...items].slice(0,150));setDiagnosticCounter(n=>n+1);
+ }
  const [listening,setListening]=useState(false);
  const [activeRecognition,setActiveRecognition]=useState<SpeechRecognitionLike|null>(null);
  const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
@@ -49,13 +58,16 @@ export default function TranslatorApp() {
  }
  async function translateText(text:string, playAudio=false){
   const cleanText=text.trim();if(!cleanText||busy)return;
+  const requestStarted=performance.now();logDiagnostic("Solicitud iniciada","Traducción manual; texto recibido ("+cleanText.length+" caracteres).");
   setBusy(true);setError("");setTranslation("");
   try{
    const currentDirection=direction;
+   const fetchStarted=performance.now();logDiagnostic("Conexión con API","Enviando solicitud al servidor de traducción.");
    const r=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:cleanText,direction:currentDirection})});
+   logDiagnostic("Respuesta HTTP","Servidor respondió con estado "+r.status+".",r.ok?"success":"error",performance.now()-fetchStarted);
    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||"Error de traducción");}
    if(!r.body)throw new Error("El navegador no pudo recibir la traducción.");
-   const reader=r.body.getReader();const decoder=new TextDecoder();let result="";
+   const reader=r.body.getReader();const decoder=new TextDecoder();let result="";let firstChunk=true;const streamStarted=performance.now();
    const speechLanguage=currentDirection==="es-fr"?"fr-FR":"es-ES";
    let pendingSpeech="";
    if(playAudio&&"speechSynthesis" in window)window.speechSynthesis.cancel();
@@ -75,6 +87,7 @@ export default function TranslatorApp() {
    while(true){
     const {value,done}=await reader.read();if(done)break;
     const piece=decoder.decode(value,{stream:true});
+    if(firstChunk){firstChunk=false;logDiagnostic("Primer fragmento recibido","La traducción comenzó a llegar.", "success",performance.now()-streamStarted);}
     result+=piece;setTranslation(result);
     if(playAudio){pendingSpeech+=piece;queueReadySpeech();}
    }
@@ -84,7 +97,8 @@ export default function TranslatorApp() {
    if(!result.trim())throw new Error("El modelo devolvió una respuesta vacía.");
    setTranslation(result);
    setHistory(h=>[{source:cleanText,translation:result,date:Date.now()},...h].slice(0,100));
-  }catch(e){setError(e instanceof Error?e.message:"Error inesperado");}
+   logDiagnostic("Traducción completada","Se recibieron "+result.length+" caracteres.","success",performance.now()-requestStarted);
+  }catch(e){const message=e instanceof Error?e.message:"Error inesperado";setError(message);logDiagnostic("Error de traducción",message,"error",performance.now()-requestStarted);}
   finally{setBusy(false);}
  }
  function translate(){void translateText(source,true);}
@@ -95,27 +109,31 @@ export default function TranslatorApp() {
   if(!Recognition){setError("El dictado en tiempo real no está disponible en este navegador. Prueba con Chrome.");return;}
   setError("");setSource("");setTranslation("");
   const rec=new Recognition();rec.lang=direction==="es-fr"?"es-ES":"fr-FR";
+  const recognitionStarted=performance.now();let firstSpeechResult=true;logDiagnostic("Micrófono solicitado","Iniciando reconocimiento "+rec.lang+".");
   rec.continuous=true;rec.interimResults=true;
   let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;
   let requestRunning=false;let pendingText="";let stopped=false;let requestNumber=0;
   const languageDirection=direction;
   const runLiveTranslation=async(text:string)=>{
    if(!text.trim()||text===lastRequested)return;
-   lastRequested=text;requestRunning=true;const thisRequest=++requestNumber;
+   lastRequested=text;requestRunning=true;const thisRequest=++requestNumber;const liveStarted=performance.now();
+   logDiagnostic("Traducción en directo","Actualización de "+text.length+" caracteres; envío a NVIDIA.");
    try{
     const response=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,direction:languageDirection})});
     if(!response.ok){const d=await response.json().catch(()=>({}));throw new Error(d.error||"Error de traducción");}
+    logDiagnostic("API en directo","Respuesta HTTP "+response.status+".","success",performance.now()-liveStarted);
     if(!response.body)throw new Error("El navegador no pudo recibir la traducción.");
-    const reader=response.body.getReader();const decoder=new TextDecoder();let result="";
+    const reader=response.body.getReader();const decoder=new TextDecoder();let result="";let firstLiveChunk=true;
     while(true){
      const {value,done}=await reader.read();if(done)break;
-     result+=decoder.decode(value,{stream:true});
+     const part=decoder.decode(value,{stream:true});result+=part;
+     if(firstLiveChunk){firstLiveChunk=false;logDiagnostic("Primer fragmento de traducción","NVIDIA comenzó a transmitir el resultado.","success",performance.now()-liveStarted);}
      if(thisRequest===requestNumber)setTranslation(result);
     }
     result+=decoder.decode();
-    if(thisRequest===requestNumber&&result.trim())setTranslation(result);
+    if(thisRequest===requestNumber&&result.trim()){setTranslation(result);logDiagnostic("Actualización en directo terminada","Traducción actualizada ("+result.length+" caracteres).","success",performance.now()-liveStarted);}
    }catch(e){
-    if(thisRequest===requestNumber&&!stopped)setError(e instanceof Error?e.message:"No se pudo traducir en directo.");
+    if(thisRequest===requestNumber&&!stopped){const message=e instanceof Error?e.message:"No se pudo traducir en directo.";setError(message);logDiagnostic("Fallo de traducción en directo",message,"error",performance.now()-liveStarted);}
    }finally{
     requestRunning=false;
     if(pendingText&&pendingText!==lastRequested){
@@ -130,7 +148,7 @@ export default function TranslatorApp() {
    if(!text.trim())return;
    if(timer)clearTimeout(timer);
    if(requestRunning){pendingText=text;return;}
-   timer=setTimeout(()=>{timer=undefined;void runLiveTranslation(text);},immediate?0:350);
+   timer=setTimeout(()=>{timer=undefined;void runLiveTranslation(text);},immediate?0:liveDebounceMs);
   };
   rec.onresult=(event)=>{
    let transcript="";
@@ -140,13 +158,14 @@ export default function TranslatorApp() {
    }
    const clean=transcript.trim();
    if(!clean)return;
-   latestTranscript=clean;setSource(clean);
+   if(firstSpeechResult){firstSpeechResult=false;logDiagnostic("Primera transcripción","El navegador entregó el primer texto provisional.","success",performance.now()-recognitionStarted);}
+   latestTranscript=clean;setSource(clean);logDiagnostic("Texto reconocido","Se actualizó la transcripción ("+clean.length+" caracteres).");
    // Interim hypotheses update the source immediately; the target translation
    // is refreshed continuously, with a short debounce to avoid one API call per phoneme.
    scheduleTranslation(clean);
   };
   rec.onerror=(event)=>{
-   stopped=true;setListening(false);setActiveRecognition(null);
+   stopped=true;setListening(false);setActiveRecognition(null);logDiagnostic("Error de reconocimiento",event.error||"Error desconocido","error");
    setError(event.error==="not-allowed"?"Permite el acceso al micrófono para usar el dictado.":event.error==="no-speech"?"No se detectó voz. Puedes volver a intentarlo.":"Se interrumpió el reconocimiento de voz. Inténtalo de nuevo.");
    if(timer)clearTimeout(timer);
    if(latestTranscript.trim())scheduleTranslation(latestTranscript,true);
@@ -159,12 +178,12 @@ export default function TranslatorApp() {
     else if(latestTranscript!==lastRequested)void runLiveTranslation(latestTranscript);
    }
   };
-  setListening(true);setActiveRecognition(rec);try{rec.start();}catch{stopped=true;setListening(false);setActiveRecognition(null);setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
+  setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono activo","Reconocimiento continuo e interimResults habilitados.","success");try{rec.start();}catch{stopped=true;setListening(false);setActiveRecognition(null);setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
  }
 
  return <main className="app">
   <header><div className="brand"><span className="logo"><Languages size={22}/></span><span>FRANÇAIS <b>AI</b><small>TRADUCCIÓN INTELIGENTE</small></span></div>
-   <nav><button className={tab==="translate"?"active":""} onClick={()=>setTab("translate")}>Traductor</button><button className={tab==="learn"?"active":""} onClick={()=>setTab("learn")}><BookOpen size={16}/> Mi aprendizaje</button></nav><span className="online">● IA disponible</span>
+   <nav><button className={tab==="translate"?"active":""} onClick={()=>setTab("translate")}>Traductor</button><button className={tab==="learn"?"active":""} onClick={()=>setTab("learn")}><BookOpen size={16}/> Mi aprendizaje</button><button className={tab==="diagnostics"?"active":""} onClick={()=>setTab("diagnostics")}><Activity size={16}/> Diagnóstico</button></nav><span className="online">● IA disponible</span>
   </header>
   <section className="hero"><span className="eyebrow"><Sparkles size={14}/> TU PUENTE ENTRE DOS IDIOMAS</span><h1>Piensa en español.<br/><em>Habla en francés.</em></h1><p>Traduce, escucha y construye tu vocabulario paso a paso.</p></section>
   {tab==="translate"?<section className="translator">
@@ -178,6 +197,14 @@ export default function TranslatorApp() {
     <div className="panel result"><label>TRADUCCIÓN</label><div className="output">{busy?"Recibiendo traducción…":translation||"Tu traducción aparecerá aquí…"}</div><div className="actions"><button disabled={!translation||busy} onClick={()=>speak(translation)}><Volume2 size={16}/> Escuchar</button><button disabled={!translation||busy} onClick={()=>navigator.clipboard.writeText(translation)}><Copy size={16}/> Copiar</button></div></div></div>
    {error&&<p className="error">{error}</p>}<div className="submit"><span>La traducción aparece progresivamente; el contenido final no se modifica.</span><button disabled={busy||!source.trim()} onClick={translate}>{busy?"Traduciendo…":"Traducir ahora"} <Sparkles size={16}/></button></div>
   </section>:<section className="learning"><h2>Tu historial de aprendizaje</h2><p>Las traducciones que practiques aparecerán aquí para repasarlas.</p>{history.length?history.map((h,i)=><article key={i}><small>{new Date(h.date).toLocaleString()}</small><p>{h.source}</p><b>{h.translation}</b><button onClick={()=>speak(h.translation)}><Volume2 size={15}/> Escuchar</button></article>):<div className="empty">Todavía no hay traducciones. Empieza con una frase sencilla.</div>}</section>}
+  {tab==="diagnostics"?<section className="diagnostics">
+   <div className="diagnostics-head"><div><span className="eyebrow"><Activity size={14}/> MONITOR DE RENDIMIENTO</span><h2>Diagnóstico inteligente</h2><p>Registro técnico de reconocimiento, red, traducción y reproducción durante esta sesión.</p></div><button onClick={()=>setDiagnostics([])}><Trash2 size={15}/> Limpiar registro</button></div>
+   <div className="diagnostic-metrics"><article><small>EVENTOS REGISTRADOS</small><strong>{diagnosticCounter}</strong></article><article><small>ESTADO DEL MICRÓFONO</small><strong>{listening?"Activo":"Inactivo"}</strong></article><article><small>AJUSTE DE ACTUALIZACIÓN</small><strong>{liveDebounceMs} ms</strong></article><article><small>TIEMPO DE SESIÓN</small><strong>{Math.round((Date.now()-sessionStarted)/1000)} s</strong></article></div>
+   <div className="diagnostic-advice"><strong>Optimización automática controlada</strong><p>El sistema registra los tiempos y adapta la espera entre actualizaciones para evitar saturar la API. No cambia el modelo ni modifica código de producción.</p><div className="diagnostic-actions"><button onClick={()=>setLiveDebounceMs(v=>Math.max(200,v-50))}>Más frecuente</button><button onClick={()=>setLiveDebounceMs(v=>Math.min(800,v+50))}>Menos solicitudes</button><button onClick={()=>setLiveDebounceMs(350)}>Restablecer</button></div></div>
+   <div className="diagnostic-log-head"><strong>Registro de actividad</strong><span>{diagnostics.length} eventos visibles · máximo 150</span></div>
+   <div className="diagnostic-log">{diagnostics.length?diagnostics.map(item=><article key={item.id} className={"diagnostic-event "+item.level}><div className="diagnostic-event-top"><strong>{item.stage}</strong><time>{item.at}</time></div><p>{item.detail}</p><small>+{(item.elapsed/1000).toFixed(1)} s desde inicio{item.duration!==undefined?" · Duración: "+Math.round(item.duration)+" ms":""}</small></article>):<div className="diagnostic-empty">Aún no hay actividad registrada. Inicia una traducción o un dictado y aquí aparecerá cada etapa.</div>}</div>
+   <button className="diagnostic-export" onClick={()=>navigator.clipboard.writeText(JSON.stringify({sessionStarted:new Date(sessionStarted).toISOString(),liveDebounceMs,events:diagnostics},null,2))}>Copiar informe técnico</button>
+  </section>:null}
   <footer>FRANÇAIS AI <span>Aprender un idioma es abrir una puerta.</span></footer>
  </main>;
 }
