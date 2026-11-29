@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, BookOpen, Copy, Languages, Mic, Volume2, Sparkles, RefreshCw, SlidersHorizontal, Activity, Trash2 } from "lucide-react";
 
 type Direction = "es-fr" | "fr-es";
@@ -139,7 +139,7 @@ export default function TranslatorApp() {
    const available=voices.filter(v=>v.lang.toLowerCase().startsWith(key));const chosen=available.find(v=>v.voiceURI===voiceChoices[key])||available.find(v=>v.default)||available[0];if(chosen)utterance.voice=chosen;
    logDiagnostic("Audio de traducción","Se pausa el micrófono para evitar que reconozca su propia traducción.");
    utterance.onstart=()=>logDiagnostic("Audio iniciado","Se reproduce la traducción con el micrófono pausado.","success");
-   const resume=()=>{speakingTranslation=false;if(!manuallyStopped){try{rec.start();setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono reanudado","El micrófono vuelve a escuchar el idioma original.","success");}catch(e){setListening(false);setActiveRecognition(null);logDiagnostic("No se pudo reanudar el micrófono",e instanceof Error?e.message:"Error al reanudar","warning");}}};
+   const resume=()=>{speakingTranslation=false;if(!manuallyStoppedRef.current){try{rec.start();setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono reanudado","El micrófono vuelve a escuchar el idioma original.","success");}catch(e){setListening(false);setActiveRecognition(null);logDiagnostic("No se pudo reanudar el micrófono",e instanceof Error?e.message:"Error al reanudar","warning");}}};
    utterance.onend=()=>{logDiagnostic("Audio finalizado","Terminó la reproducción; se reanuda la escucha del idioma original.","success");resume();};
    utterance.onerror=(event)=>{logDiagnostic("Error de audio",event.error||"No se pudo reproducir la traducción.","error");resume();};
    window.speechSynthesis.speak(utterance);
@@ -182,7 +182,7 @@ export default function TranslatorApp() {
    if(timer)clearTimeout(timer);if(latestTranscript.trim())scheduleTranslation(latestTranscript,true);
   };
   rec.onend=()=>{
-   if(speakingTranslation||manuallyStopped)return;
+   if(speakingTranslation||manuallyStoppedRef.current)return;
    setListening(false);setActiveRecognition(null);stopped=true;playUiCue("stop");logDiagnostic("Pausa de voz detectada","El reconocimiento terminó y se envía automáticamente la transcripción.");
    if(timer)clearTimeout(timer);
    if(latestTranscript.trim()){if(requestRunning)pendingText=latestTranscript;else if(latestTranscript!==lastRequested)void runLiveTranslation(latestTranscript);}
