@@ -57,6 +57,17 @@ export default function TranslatorApp() {
   u.onerror=(event)=>logDiagnostic("Error de audio",event.error||"No se pudo reproducir el fragmento.","error");
   window.speechSynthesis.speak(u);
  }
+ function playUiCue(kind:"start"|"stop"|"complete"){
+  try{
+   const AudioContextClass=window.AudioContext||(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
+   if(!AudioContextClass)return;
+   const context=new AudioContextClass();const now=context.currentTime;
+   const notes=kind==="start"?[880]:kind==="stop"?[660]:[740,990];
+   notes.forEach((frequency,index)=>{const oscillator=context.createOscillator();const gain=context.createGain();oscillator.type="sine";oscillator.frequency.value=frequency;const start=now+index*0.105;gain.gain.setValueAtTime(0.0001,start);gain.gain.exponentialRampToValueAtTime(0.075,start+0.012);gain.gain.exponentialRampToValueAtTime(0.0001,start+0.095);oscillator.connect(gain);gain.connect(context.destination);oscillator.start(start);oscillator.stop(start+0.105);});
+   window.setTimeout(()=>{void context.close().catch(()=>{});},450);
+   logDiagnostic("Aviso sonoro","Se reprodujo la señal "+(kind==="start"?"de inicio":kind==="stop"?"de finalización":"de traducción")+".","success");
+  }catch(e){logDiagnostic("Aviso sonoro no disponible",e instanceof Error?e.message:"El navegador bloqueó el sonido.","warning");}
+ }
  function speak(value:string, language=target){
   if(!value.trim()||!("speechSynthesis" in window))return;
   window.speechSynthesis.cancel();speakFragment(value,language);
@@ -112,84 +123,33 @@ export default function TranslatorApp() {
  function dictate(){
   const speechWindow=window as WindowWithSpeechRecognition;const Recognition=speechWindow.SpeechRecognition||speechWindow.webkitSpeechRecognition;
   if(!Recognition){setError("El dictado en tiempo real no está disponible en este navegador. Prueba con Chrome.");return;}
-  setError("");setSource("");setTranslation("");
+  setError("");setSource("");setTranslation("");playUiCue("start");
   const rec=new Recognition();rec.lang=direction==="es-fr"?"es-ES":"fr-FR";
-  const recognitionStarted=performance.now();let firstSpeechResult=true;logDiagnostic("Micrófono solicitado","Iniciando reconocimiento "+rec.lang+".");
-  rec.continuous=true;rec.interimResults=true;
-  let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;let finalResultLogged=false;
-  let requestRunning=false;let pendingText="";let stopped=false;let requestNumber=0;
-  const languageDirection=direction;let adaptiveDebounceMs=liveDebounceMs;
-  const runLiveTranslation=async(text:string)=>{
+  const recognitionStarted=performance.now();let firstSpeechResult=true;logDiagnostic("Micrófono solicitado","Iniciando reconocimiento "+rec.lang+".");rec.continuous=true;rec.interimResults=true;
+  let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;let finalResultLogged=false;let activeController:AbortController|null=null;let requestNumber=0;let stopped=false;let adaptiveDebounceMs=liveDebounceMs;let finalSpeechPlayed=false;
+  const languageDirection=direction;const speechLanguage=direction==="es-fr"?"fr-FR":"es-ES";
+  const runLiveTranslation=async(text:string,final=false)=>{
    if(!text.trim()||text===lastRequested)return;
-   lastRequested=text;requestRunning=true;const thisRequest=++requestNumber;const liveStarted=performance.now();
+   activeController?.abort();const controller=new AbortController();activeController=controller;lastRequested=text;const thisRequest=++requestNumber;const liveStarted=performance.now();
    logDiagnostic("Traducción en directo","Actualización de "+text.length+" caracteres; envío a NVIDIA.");
    try{
-    const response=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,direction:languageDirection})});
+    const response=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,direction:languageDirection}),signal:controller.signal});
     if(!response.ok){const d=await response.json().catch(()=>({}));throw new Error(d.error||"Error de traducción");}
     logDiagnostic("API en directo","Respuesta HTTP "+response.status+"."+(response.headers.get("Server-Timing")?" · "+response.headers.get("Server-Timing"):""),"success",performance.now()-liveStarted);
     if(!response.body)throw new Error("El navegador no pudo recibir la traducción.");
     const reader=response.body.getReader();const decoder=new TextDecoder();let result="";let firstLiveChunk=true;
-    while(true){
-     const {value,done}=await reader.read();if(done)break;
-     const part=decoder.decode(value,{stream:true});result+=part;
-     if(firstLiveChunk){firstLiveChunk=false;logDiagnostic("Primer fragmento de traducción","NVIDIA comenzó a transmitir el resultado.","success",performance.now()-liveStarted);}
-     if(thisRequest===requestNumber)setTranslation(result);
-    }
+    while(true){const {value,done}=await reader.read();if(done)break;const part=decoder.decode(value,{stream:true});if(!part)continue;result+=part;if(firstLiveChunk){firstLiveChunk=false;logDiagnostic("Primer fragmento de traducción","NVIDIA comenzó a transmitir el resultado.","success",performance.now()-liveStarted);}if(thisRequest===requestNumber)setTranslation(result);}
     result+=decoder.decode();
-    if(thisRequest===requestNumber&&result.trim()){setTranslation(result);logDiagnostic("Actualización en directo terminada","Traducción actualizada ("+result.length+" caracteres).","success",performance.now()-liveStarted);}
-   }catch(e){
-    if(thisRequest===requestNumber&&!stopped){const message=e instanceof Error?e.message:"No se pudo traducir en directo.";setError(message);logDiagnostic("Fallo de traducción en directo",message,"error",performance.now()-liveStarted);}
-   }finally{
-    const elapsed=performance.now()-liveStarted;
-    if(elapsed>1800){setLiveDebounceMs(current=>{const next=Math.min(800,current+50);adaptiveDebounceMs=next;if(next!==current)logDiagnostic("Ajuste automático","Se aumentó la espera a "+next+" ms para reducir solicitudes simultáneas.","warning");return next;});}
-    else if(elapsed<700){setLiveDebounceMs(current=>{const next=Math.max(200,current-25);adaptiveDebounceMs=next;if(next!==current)logDiagnostic("Ajuste automático","Se redujo la espera a "+next+" ms porque el servicio respondió rápido.","success");return next;});}
-    requestRunning=false;
-    if(pendingText&&pendingText!==lastRequested){
-     const next=pendingText;pendingText="";
-     void runLiveTranslation(next);
-    }else if(stopped&&latestTranscript.trim()&&latestTranscript!==lastRequested){
-     void runLiveTranslation(latestTranscript);
-    }
-   }
+    if(thisRequest===requestNumber&&result.trim()){setTranslation(result);logDiagnostic("Actualización en directo terminada","Traducción actualizada ("+result.length+" caracteres).","success",performance.now()-liveStarted);if(final&&!finalSpeechPlayed){finalSpeechPlayed=true;speak(result,speechLanguage);playUiCue("complete");}}
+   }catch(e){if(!(e instanceof DOMException&&e.name==="AbortError")&&thisRequest===requestNumber&&!stopped){const message=e instanceof Error?e.message:"No se pudo traducir en directo.";setError(message);logDiagnostic("Fallo de traducción en directo",message,"error",performance.now()-liveStarted);}}
+   finally{if(thisRequest===requestNumber){const elapsed=performance.now()-liveStarted;if(elapsed>1800){adaptiveDebounceMs=Math.min(800,adaptiveDebounceMs+50);setLiveDebounceMs(adaptiveDebounceMs);logDiagnostic("Ajuste automático","Se aumentó la espera a "+adaptiveDebounceMs+" ms.","warning");}else if(elapsed<700){adaptiveDebounceMs=Math.max(200,adaptiveDebounceMs-25);setLiveDebounceMs(adaptiveDebounceMs);logDiagnostic("Ajuste automático","Se redujo la espera a "+adaptiveDebounceMs+" ms.","success");}}}
   };
-  const scheduleTranslation=(text:string,immediate=false)=>{
-   if(!text.trim())return;
-   if(timer)clearTimeout(timer);
-   if(requestRunning){pendingText=text;return;}
-   timer=setTimeout(()=>{timer=undefined;void runLiveTranslation(text);},immediate?0:adaptiveDebounceMs);
-  };
-  rec.onresult=(event)=>{
-   let transcript="";
-   for(let i=0;i<event.results.length;i++){
-    const item=event.results[i];const wordText=item?.[0]?.transcript||"";
-    if(item?.isFinal&&!finalResultLogged){finalResultLogged=true;logDiagnostic("Primer segmento confirmado","El navegador marcó un segmento como definitivo.");}
-    if(wordText)transcript+=wordText;
-   }
-   const clean=transcript.trim();
-   if(!clean)return;
-   if(firstSpeechResult){firstSpeechResult=false;logDiagnostic("Primera transcripción","El navegador entregó el primer texto provisional.","success",performance.now()-recognitionStarted);}
-   latestTranscript=clean;setSource(clean);logDiagnostic("Texto reconocido","Se actualizó la transcripción ("+clean.length+" caracteres).");
-   // Interim hypotheses update the source immediately; the target translation
-   // is refreshed continuously, with a short debounce to avoid one API call per phoneme.
-   scheduleTranslation(clean);
-  };
-  rec.onerror=(event)=>{
-   stopped=true;setListening(false);setActiveRecognition(null);logDiagnostic("Error de reconocimiento",event.error||"Error desconocido","error");
-   setError(event.error==="not-allowed"?"Permite el acceso al micrófono para usar el dictado.":event.error==="no-speech"?"No se detectó voz. Puedes volver a intentarlo.":"Se interrumpió el reconocimiento de voz. Inténtalo de nuevo.");
-   if(timer)clearTimeout(timer);
-   if(latestTranscript.trim())scheduleTranslation(latestTranscript,true);
-  };
-  rec.onend=()=>{
-   setListening(false);stopped=true;
-   if(timer)clearTimeout(timer);
-   if(latestTranscript.trim()){
-    if(requestRunning)pendingText=latestTranscript;
-    else if(latestTranscript!==lastRequested)void runLiveTranslation(latestTranscript);
-   }
-  };
-  setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono activo","Reconocimiento continuo e interimResults habilitados.","success");try{rec.start();}catch{stopped=true;setListening(false);setActiveRecognition(null);setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
+  const scheduleTranslation=(text:string,immediate=false,final=false)=>{if(!text.trim())return;if(timer)clearTimeout(timer);activeController?.abort();activeController=null;timer=setTimeout(()=>{timer=undefined;void runLiveTranslation(text,final);},immediate?0:adaptiveDebounceMs);};
+  rec.onresult=(event)=>{let transcript="";for(let i=0;i<event.results.length;i++){const item=event.results[i];const wordText=item?.[0]?.transcript||"";if(item?.isFinal&&!finalResultLogged){finalResultLogged=true;logDiagnostic("Primer segmento confirmado","El navegador marcó un segmento como definitivo.");}if(wordText)transcript+=wordText;}const clean=transcript.trim();if(!clean)return;if(firstSpeechResult){firstSpeechResult=false;logDiagnostic("Primera transcripción","El navegador entregó el primer texto provisional.","success",performance.now()-recognitionStarted);}latestTranscript=clean;setSource(clean);logDiagnostic("Texto reconocido","Se actualizó la transcripción ("+clean.length+" caracteres).");scheduleTranslation(clean);};
+  rec.onerror=(event)=>{stopped=true;setListening(false);setActiveRecognition(null);playUiCue("stop");logDiagnostic("Error de reconocimiento",event.error||"Error desconocido","error");setError(event.error==="not-allowed"?"Permite el acceso al micrófono para usar el dictado.":event.error==="no-speech"?"No se detectó voz. Puedes volver a intentarlo.":"Se interrumpió el reconocimiento de voz. Inténtalo de nuevo.");if(timer)clearTimeout(timer);activeController?.abort();if(latestTranscript.trim())scheduleTranslation(latestTranscript,true,true);};
+  rec.onend=()=>{setListening(false);setActiveRecognition(null);stopped=true;playUiCue("stop");if(timer)clearTimeout(timer);if(latestTranscript.trim())scheduleTranslation(latestTranscript,true,true);else logDiagnostic("Reconocimiento finalizado","No se detectó texto para traducir.","warning");};
+  setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono activo","Reconocimiento continuo e interimResults habilitados.","success");try{rec.start();}catch{stopped=true;setListening(false);setActiveRecognition(null);playUiCue("stop");setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
  }
-
  return <main className="app">
   <header><div className="brand"><span className="logo"><Languages size={22}/></span><span>FRANÇAIS <b>AI</b><small>TRADUCCIÓN INTELIGENTE</small></span></div>
    <nav><button className={tab==="translate"?"active":""} onClick={()=>setTab("translate")}>Traductor</button><button className={tab==="learn"?"active":""} onClick={()=>setTab("learn")}><BookOpen size={16}/> Mi aprendizaje</button><button className={tab==="diagnostics"?"active":""} onClick={()=>setTab("diagnostics")}><Activity size={16}/> Diagnóstico</button></nav><span className="online">● IA disponible</span>
