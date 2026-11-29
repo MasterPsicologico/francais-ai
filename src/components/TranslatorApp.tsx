@@ -86,7 +86,7 @@ export default function TranslatorApp() {
   }catch(e){setError(e instanceof Error?e.message:"Error inesperado");}
   finally{setBusy(false);}
  }
- function translate(){void translateText(source,false);}
+ function translate(){void translateText(source,true);}
  function swap(){setDirection(d=>d==="es-fr"?"fr-es":"es-fr");setSource(translation);setTranslation(source);}
  function dictate(){
   const speechWindow=window as WindowWithSpeechRecognition;const Recognition=speechWindow.SpeechRecognition||speechWindow.webkitSpeechRecognition;
