@@ -72,7 +72,8 @@ export async function POST(request: NextRequest) {
    headers: {
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    "Server-Timing": `nvidia-ttfb;dur=${(performance.now() - upstreamStarted).toFixed(1)}`
    }
   });
  } catch {
