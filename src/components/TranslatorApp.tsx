@@ -7,7 +7,7 @@ type Saved = { source: string; translation: string; date: number };
 type SpeechRecognitionResultLike = { readonly 0: { readonly transcript: string }; readonly isFinal: boolean };
 type SpeechRecognitionEventLike = { readonly results: ArrayLike<SpeechRecognitionResultLike> };
 type SpeechRecognitionErrorLike = { readonly error?: string };
-type SpeechRecognitionLike = { lang: string; stop: () => void; onresult: ((event: SpeechRecognitionEventLike) => void) | null; onend: (() => void) | null; onerror: ((event: SpeechRecognitionErrorLike) => void) | null; start: () => void };
+type SpeechRecognitionLike = { lang: string; continuous: boolean; interimResults: boolean; stop: () => void; onresult: ((event: SpeechRecognitionEventLike) => void) | null; onend: (() => void) | null; onerror: ((event: SpeechRecognitionErrorLike) => void) | null; start: () => void };
 type SpeechRecognitionConstructorLike = new () => SpeechRecognitionLike;
 type WindowWithSpeechRecognition = Window & { SpeechRecognition?: SpeechRecognitionConstructorLike; webkitSpeechRecognition?: SpeechRecognitionConstructorLike };
 
@@ -146,7 +146,7 @@ export default function TranslatorApp() {
    scheduleTranslation(clean);
   };
   rec.onerror=(event)=>{
-   stopped=true;setListening(false);
+   stopped=true;setListening(false);setActiveRecognition(null);
    setError(event.error==="not-allowed"?"Permite el acceso al micrófono para usar el dictado.":event.error==="no-speech"?"No se detectó voz. Puedes volver a intentarlo.":"Se interrumpió el reconocimiento de voz. Inténtalo de nuevo.");
    if(timer)clearTimeout(timer);
    if(latestTranscript.trim())scheduleTranslation(latestTranscript,true);
