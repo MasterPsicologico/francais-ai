@@ -36,22 +36,31 @@ export async function POST(request: NextRequest) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const reader = upstream.body.getReader();
+  let sseBuffer = "";
   const stream = new ReadableStream({
    async pull(controller) {
+    const emitLine = (line: string) => {
+     if (!line.startsWith("data:")) return;
+     const data = line.slice(5).trim();
+     if (!data || data === "[DONE]") return;
+     try {
+      const event = JSON.parse(data);
+      const piece = event?.choices?.[0]?.delta?.content;
+      if (typeof piece === "string" && piece) controller.enqueue(encoder.encode(piece));
+     } catch { /* Malformed provider event; ignore without breaking the stream. */ }
+    };
     try {
      const { value, done } = await reader.read();
-     if (done) { controller.close(); return; }
-     const lines = decoder.decode(value, { stream: true }).split("\n");
-     for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (!data || data === "[DONE]") continue;
-      try {
-       const event = JSON.parse(data);
-       const piece = event?.choices?.[0]?.delta?.content;
-       if (typeof piece === "string" && piece) controller.enqueue(encoder.encode(piece));
-      } catch { /* Ignore incomplete SSE fragments; next network chunk completes them. */ }
+     if (done) {
+      sseBuffer += decoder.decode();
+      if (sseBuffer.trim()) emitLine(sseBuffer.trim());
+      controller.close();
+      return;
      }
+     sseBuffer += decoder.decode(value, { stream: true });
+     const lines = sseBuffer.split("\\n");
+     sseBuffer = lines.pop() || "";
+     for (const line of lines) emitLine(line.trimEnd());
     } catch (error) {
      controller.error(error);
     }
