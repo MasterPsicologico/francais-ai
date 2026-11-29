@@ -50,7 +50,11 @@ export default function TranslatorApp() {
   u.lang=language;u.rate=speechRate;
   const available=voices.filter(v=>v.lang.toLowerCase().startsWith(key));
   const chosen=available.find(v=>v.voiceURI===voiceChoices[key])||available.find(v=>v.default)||available[0];
-  if(chosen)u.voice=chosen;window.speechSynthesis.speak(u);
+  if(chosen)u.voice=chosen;
+  logDiagnostic("Síntesis de voz","Fragmento enviado a la voz "+(chosen?.name||language)+"; "+value.length+" caracteres.");
+  u.onstart=()=>logDiagnostic("Audio iniciado","El navegador comenzó a reproducir el fragmento.","success");
+  u.onerror=(event)=>logDiagnostic("Error de audio",event.error||"No se pudo reproducir el fragmento.","error");
+  window.speechSynthesis.speak(u);
  }
  function speak(value:string, language=target){
   if(!value.trim()||!("speechSynthesis" in window))return;
@@ -135,6 +139,9 @@ export default function TranslatorApp() {
    }catch(e){
     if(thisRequest===requestNumber&&!stopped){const message=e instanceof Error?e.message:"No se pudo traducir en directo.";setError(message);logDiagnostic("Fallo de traducción en directo",message,"error",performance.now()-liveStarted);}
    }finally{
+    const elapsed=performance.now()-liveStarted;
+    if(elapsed>1800){setLiveDebounceMs(current=>{const next=Math.min(800,current+50);if(next!==current)logDiagnostic("Ajuste automático","Se aumentó la espera a "+next+" ms para reducir solicitudes simultáneas.","warning");return next;});}
+    else if(elapsed<700){setLiveDebounceMs(current=>{const next=Math.max(200,current-25);if(next!==current)logDiagnostic("Ajuste automático","Se redujo la espera a "+next+" ms porque el servicio respondió rápido.","success");return next;});}
     requestRunning=false;
     if(pendingText&&pendingText!==lastRequested){
      const next=pendingText;pendingText="";
