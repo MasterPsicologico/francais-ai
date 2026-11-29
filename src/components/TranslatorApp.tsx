@@ -53,6 +53,7 @@ export default function TranslatorApp() {
   if(chosen)u.voice=chosen;
   logDiagnostic("Síntesis de voz","Fragmento enviado a la voz "+(chosen?.name||language)+"; "+value.length+" caracteres.");
   u.onstart=()=>logDiagnostic("Audio iniciado","El navegador comenzó a reproducir el fragmento.","success");
+  u.onend=()=>logDiagnostic("Audio finalizado","Terminó la reproducción del fragmento.","success");
   u.onerror=(event)=>logDiagnostic("Error de audio",event.error||"No se pudo reproducir el fragmento.","error");
   window.speechSynthesis.speak(u);
  }
@@ -68,7 +69,7 @@ export default function TranslatorApp() {
    const currentDirection=direction;
    const fetchStarted=performance.now();logDiagnostic("Conexión con API","Enviando solicitud al servidor de traducción.");
    const r=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:cleanText,direction:currentDirection})});
-   logDiagnostic("Respuesta HTTP","Servidor respondió con estado "+r.status+".",r.ok?"success":"error",performance.now()-fetchStarted);
+   logDiagnostic("Respuesta HTTP","Servidor respondió con estado "+r.status+"."+(r.headers.get("Server-Timing")?" · "+r.headers.get("Server-Timing"):""),r.ok?"success":"error",performance.now()-fetchStarted);
    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||"Error de traducción");}
    if(!r.body)throw new Error("El navegador no pudo recibir la traducción.");
    const reader=r.body.getReader();const decoder=new TextDecoder();let result="";let firstChunk=true;const streamStarted=performance.now();
@@ -115,7 +116,7 @@ export default function TranslatorApp() {
   const rec=new Recognition();rec.lang=direction==="es-fr"?"es-ES":"fr-FR";
   const recognitionStarted=performance.now();let firstSpeechResult=true;logDiagnostic("Micrófono solicitado","Iniciando reconocimiento "+rec.lang+".");
   rec.continuous=true;rec.interimResults=true;
-  let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;
+  let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;let finalResultLogged=false;
   let requestRunning=false;let pendingText="";let stopped=false;let requestNumber=0;
   const languageDirection=direction;let adaptiveDebounceMs=liveDebounceMs;
   const runLiveTranslation=async(text:string)=>{
@@ -125,7 +126,7 @@ export default function TranslatorApp() {
    try{
     const response=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,direction:languageDirection})});
     if(!response.ok){const d=await response.json().catch(()=>({}));throw new Error(d.error||"Error de traducción");}
-    logDiagnostic("API en directo","Respuesta HTTP "+response.status+".","success",performance.now()-liveStarted);
+    logDiagnostic("API en directo","Respuesta HTTP "+response.status+"."+(response.headers.get("Server-Timing")?" · "+response.headers.get("Server-Timing"):""),"success",performance.now()-liveStarted);
     if(!response.body)throw new Error("El navegador no pudo recibir la traducción.");
     const reader=response.body.getReader();const decoder=new TextDecoder();let result="";let firstLiveChunk=true;
     while(true){
@@ -161,6 +162,7 @@ export default function TranslatorApp() {
    let transcript="";
    for(let i=0;i<event.results.length;i++){
     const item=event.results[i];const wordText=item?.[0]?.transcript||"";
+    if(item?.isFinal&&!finalResultLogged){finalResultLogged=true;logDiagnostic("Primer segmento confirmado","El navegador marcó un segmento como definitivo.");}
     if(wordText)transcript+=wordText;
    }
    const clean=transcript.trim();
