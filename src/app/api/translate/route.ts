@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
       return;
      }
      sseBuffer += decoder.decode(value, { stream: true });
-     const lines = sseBuffer.split("\\n");
+     const lines = sseBuffer.split("\n");
      sseBuffer = lines.pop() || "";
      for (const line of lines) emitLine(line.trimEnd());
     } catch (error) {
