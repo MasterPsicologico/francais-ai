@@ -34,14 +34,17 @@ export default function TranslatorApp() {
  const languageKey=direction==="es-fr"?"fr":"es";
  const matchingVoices=voices.filter(v=>v.lang.toLowerCase().startsWith(languageKey));
  const selectedVoice=matchingVoices.find(v=>v.voiceURI===voiceChoices[languageKey])||matchingVoices.find(v=>v.default)||matchingVoices[0];
- function speak(value:string, language=target){
+ function speakFragment(value:string, language=target){
   if(!value.trim()||!("speechSynthesis" in window))return;
-  window.speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(value);const key=language.toLowerCase().startsWith("fr")?"fr":"es";
   u.lang=language;u.rate=speechRate;
   const available=voices.filter(v=>v.lang.toLowerCase().startsWith(key));
   const chosen=available.find(v=>v.voiceURI===voiceChoices[key])||available.find(v=>v.default)||available[0];
   if(chosen)u.voice=chosen;window.speechSynthesis.speak(u);
+ }
+ function speak(value:string, language=target){
+  if(!value.trim()||!("speechSynthesis" in window))return;
+  window.speechSynthesis.cancel();speakFragment(value,language);
  }
  async function translateText(text:string, playAudio=false){
   const cleanText=text.trim();if(!cleanText||busy)return;
@@ -52,16 +55,34 @@ export default function TranslatorApp() {
    if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||"Error de traducción");}
    if(!r.body)throw new Error("El navegador no pudo recibir la traducción.");
    const reader=r.body.getReader();const decoder=new TextDecoder();let result="";
+   const speechLanguage=currentDirection==="es-fr"?"fr-FR":"es-ES";
+   let pendingSpeech="";
+   if(playAudio&&"speechSynthesis" in window)window.speechSynthesis.cancel();
+   const queueReadySpeech=(final=false)=>{
+    if(!playAudio||!("speechSynthesis" in window))return;
+    while(pendingSpeech.trim()){
+     const sentence=pendingSpeech.match(/^.*?[.!?…](?:["'»)]*)\s+/s);
+     if(sentence){const part=sentence[0].trim();pendingSpeech=pendingSpeech.slice(sentence[0].length);speakFragment(part,speechLanguage);continue;}
+     if(pendingSpeech.length>=130){
+      const cut=pendingSpeech.lastIndexOf(" ",130);
+      if(cut>=85){const part=pendingSpeech.slice(0,cut).trim();pendingSpeech=pendingSpeech.slice(cut+1);speakFragment(part,speechLanguage);continue;}
+     }
+     if(final){const part=pendingSpeech.trim();pendingSpeech="";if(part)speakFragment(part,speechLanguage);}
+     break;
+    }
+   };
    while(true){
     const {value,done}=await reader.read();if(done)break;
-    result+=decoder.decode(value,{stream:true});
-    setTranslation(result);
+    const piece=decoder.decode(value,{stream:true});
+    result+=piece;setTranslation(result);
+    if(playAudio){pendingSpeech+=piece;queueReadySpeech();}
    }
-   result+=decoder.decode();
+   const finalPiece=decoder.decode();
+   if(finalPiece){result+=finalPiece;setTranslation(result);if(playAudio)pendingSpeech+=finalPiece;}
+   if(playAudio)queueReadySpeech(true);
    if(!result.trim())throw new Error("El modelo devolvió una respuesta vacía.");
    setTranslation(result);
    setHistory(h=>[{source:cleanText,translation:result,date:Date.now()},...h].slice(0,100));
-   if(playAudio)speak(result,currentDirection==="es-fr"?"fr-FR":"es-ES");
   }catch(e){setError(e instanceof Error?e.message:"Error inesperado");}
   finally{setBusy(false);}
  }
