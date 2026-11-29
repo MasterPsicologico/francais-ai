@@ -117,7 +117,7 @@ export default function TranslatorApp() {
   rec.continuous=true;rec.interimResults=true;
   let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;
   let requestRunning=false;let pendingText="";let stopped=false;let requestNumber=0;
-  const languageDirection=direction;
+  const languageDirection=direction;let adaptiveDebounceMs=liveDebounceMs;
   const runLiveTranslation=async(text:string)=>{
    if(!text.trim()||text===lastRequested)return;
    lastRequested=text;requestRunning=true;const thisRequest=++requestNumber;const liveStarted=performance.now();
@@ -140,8 +140,8 @@ export default function TranslatorApp() {
     if(thisRequest===requestNumber&&!stopped){const message=e instanceof Error?e.message:"No se pudo traducir en directo.";setError(message);logDiagnostic("Fallo de traducción en directo",message,"error",performance.now()-liveStarted);}
    }finally{
     const elapsed=performance.now()-liveStarted;
-    if(elapsed>1800){setLiveDebounceMs(current=>{const next=Math.min(800,current+50);if(next!==current)logDiagnostic("Ajuste automático","Se aumentó la espera a "+next+" ms para reducir solicitudes simultáneas.","warning");return next;});}
-    else if(elapsed<700){setLiveDebounceMs(current=>{const next=Math.max(200,current-25);if(next!==current)logDiagnostic("Ajuste automático","Se redujo la espera a "+next+" ms porque el servicio respondió rápido.","success");return next;});}
+    if(elapsed>1800){setLiveDebounceMs(current=>{const next=Math.min(800,current+50);adaptiveDebounceMs=next;if(next!==current)logDiagnostic("Ajuste automático","Se aumentó la espera a "+next+" ms para reducir solicitudes simultáneas.","warning");return next;});}
+    else if(elapsed<700){setLiveDebounceMs(current=>{const next=Math.max(200,current-25);adaptiveDebounceMs=next;if(next!==current)logDiagnostic("Ajuste automático","Se redujo la espera a "+next+" ms porque el servicio respondió rápido.","success");return next;});}
     requestRunning=false;
     if(pendingText&&pendingText!==lastRequested){
      const next=pendingText;pendingText="";
@@ -155,7 +155,7 @@ export default function TranslatorApp() {
    if(!text.trim())return;
    if(timer)clearTimeout(timer);
    if(requestRunning){pendingText=text;return;}
-   timer=setTimeout(()=>{timer=undefined;void runLiveTranslation(text);},immediate?0:liveDebounceMs);
+   timer=setTimeout(()=>{timer=undefined;void runLiveTranslation(text);},immediate?0:adaptiveDebounceMs);
   };
   rec.onresult=(event)=>{
    let transcript="";
@@ -203,7 +203,7 @@ export default function TranslatorApp() {
    <div className="panels"><div className="panel"><label>ESCRIBE O DICTA</label><textarea value={source} onChange={e=>setSource(e.target.value)} placeholder="Escribe aquí lo que quieres traducir…"/><div className="actions"><button onClick={listening?stopDictation:dictate} disabled={busy&&!listening}><Mic size={16}/> {listening?"Detener dictado":"Dictar en directo"}</button><span>{source.length}/5000</span></div></div>
     <div className="panel result"><label>TRADUCCIÓN</label><div className="output">{busy?"Recibiendo traducción…":translation||"Tu traducción aparecerá aquí…"}</div><div className="actions"><button disabled={!translation||busy} onClick={()=>speak(translation)}><Volume2 size={16}/> Escuchar</button><button disabled={!translation||busy} onClick={()=>navigator.clipboard.writeText(translation)}><Copy size={16}/> Copiar</button></div></div></div>
    {error&&<p className="error">{error}</p>}<div className="submit"><span>La traducción aparece progresivamente; el contenido final no se modifica.</span><button disabled={busy||!source.trim()} onClick={translate}>{busy?"Traduciendo…":"Traducir ahora"} <Sparkles size={16}/></button></div>
-  </section>:<section className="learning"><h2>Tu historial de aprendizaje</h2><p>Las traducciones que practiques aparecerán aquí para repasarlas.</p>{history.length?history.map((h,i)=><article key={i}><small>{new Date(h.date).toLocaleString()}</small><p>{h.source}</p><b>{h.translation}</b><button onClick={()=>speak(h.translation)}><Volume2 size={15}/> Escuchar</button></article>):<div className="empty">Todavía no hay traducciones. Empieza con una frase sencilla.</div>}</section>}
+  </section>:tab==="learn"?<section className="learning"><h2>Tu historial de aprendizaje</h2><p>Las traducciones que practiques aparecerán aquí para repasarlas.</p>{history.length?history.map((h,i)=><article key={i}><small>{new Date(h.date).toLocaleString()}</small><p>{h.source}</p><b>{h.translation}</b><button onClick={()=>speak(h.translation)}><Volume2 size={15}/> Escuchar</button></article>):<div className="empty">Todavía no hay traducciones. Empieza con una frase sencilla.</div>}</section>:null}
   {tab==="diagnostics"?<section className="diagnostics">
    <div className="diagnostics-head"><div><span className="eyebrow"><Activity size={14}/> MONITOR DE RENDIMIENTO</span><h2>Diagnóstico inteligente</h2><p>Registro técnico de reconocimiento, red, traducción y reproducción durante esta sesión.</p></div><button onClick={()=>setDiagnostics([])}><Trash2 size={15}/> Limpiar registro</button></div>
    <div className="diagnostic-metrics"><article><small>EVENTOS REGISTRADOS</small><strong>{diagnosticCounter}</strong></article><article><small>ESTADO DEL MICRÓFONO</small><strong>{listening?"Activo":"Inactivo"}</strong></article><article><small>AJUSTE DE ACTUALIZACIÓN</small><strong>{liveDebounceMs} ms</strong></article><article><small>TIEMPO DE SESIÓN</small><strong>{Math.round((Date.now()-sessionStarted)/1000)} s</strong></article></div>
