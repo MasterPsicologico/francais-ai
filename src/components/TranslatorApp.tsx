@@ -7,7 +7,7 @@ type Saved = { source: string; translation: string; date: number };
 type SpeechRecognitionResultLike = { readonly 0: { readonly transcript: string }; readonly isFinal: boolean };
 type SpeechRecognitionEventLike = { readonly results: ArrayLike<SpeechRecognitionResultLike> };
 type SpeechRecognitionErrorLike = { readonly error?: string };
-type SpeechRecognitionLike = { lang: string; onresult: ((event: SpeechRecognitionEventLike) => void) | null; onend: (() => void) | null; onerror: ((event: SpeechRecognitionErrorLike) => void) | null; start: () => void };
+type SpeechRecognitionLike = { lang: string; stop: () => void; onresult: ((event: SpeechRecognitionEventLike) => void) | null; onend: (() => void) | null; onerror: ((event: SpeechRecognitionErrorLike) => void) | null; start: () => void };
 type SpeechRecognitionConstructorLike = new () => SpeechRecognitionLike;
 type WindowWithSpeechRecognition = Window & { SpeechRecognition?: SpeechRecognitionConstructorLike; webkitSpeechRecognition?: SpeechRecognitionConstructorLike };
 
@@ -20,6 +20,7 @@ export default function TranslatorApp() {
  const [history,setHistory]=useState<Saved[]>([]);
  const [tab,setTab]=useState<"translate"|"learn">("translate");
  const [listening,setListening]=useState(false);
+ const [activeRecognition,setActiveRecognition]=useState<SpeechRecognitionLike|null>(null);
  const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
  const [voiceChoices,setVoiceChoices]=useState<Record<string,string>>({fr:"",es:""});
  const [speechRate,setSpeechRate]=useState(1);
@@ -88,6 +89,7 @@ export default function TranslatorApp() {
  }
  function translate(){void translateText(source,true);}
  function swap(){setDirection(d=>d==="es-fr"?"fr-es":"es-fr");setSource(translation);setTranslation(source);}
+ function stopDictation(){activeRecognition?.stop();}
  function dictate(){
   const speechWindow=window as WindowWithSpeechRecognition;const Recognition=speechWindow.SpeechRecognition||speechWindow.webkitSpeechRecognition;
   if(!Recognition){setError("El dictado en tiempo real no está disponible en este navegador. Prueba con Chrome.");return;}
@@ -157,7 +159,7 @@ export default function TranslatorApp() {
     else if(latestTranscript!==lastRequested)void runLiveTranslation(latestTranscript);
    }
   };
-  setListening(true);try{rec.start();}catch{stopped=true;setListening(false);setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
+  setListening(true);setActiveRecognition(rec);try{rec.start();}catch{stopped=true;setListening(false);setActiveRecognition(null);setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
  }
 
  return <main className="app">
@@ -172,7 +174,7 @@ export default function TranslatorApp() {
      <button type="button" className="test-voice" onClick={()=>speak(direction==="es-fr"?"Bonjour ! Comment allez-vous ?":"¡Hola! ¿Cómo estás?")}><Volume2 size={16}/> Probar</button></div>
    </section>
    <div className="langbar"><strong>{direction==="es-fr"?"🇪🇸 Español":"🇫🇷 Français"}</strong><button className="swap" onClick={swap} aria-label="Intercambiar idiomas"><ArrowLeftRight/></button><strong>{direction==="es-fr"?"🇫🇷 Français":"🇪🇸 Español"}</strong></div>
-   <div className="panels"><div className="panel"><label>ESCRIBE O DICTA</label><textarea value={source} onChange={e=>setSource(e.target.value)} placeholder="Escribe aquí lo que quieres traducir…"/><div className="actions"><button onClick={dictate} disabled={listening||busy}><Mic size={16}/> {listening?"Escuchando…":"Dictar y traducir"}</button><span>{source.length}/5000</span></div></div>
+   <div className="panels"><div className="panel"><label>ESCRIBE O DICTA</label><textarea value={source} onChange={e=>setSource(e.target.value)} placeholder="Escribe aquí lo que quieres traducir…"/><div className="actions"><button onClick={listening?stopDictation:dictate} disabled={busy&&!listening}><Mic size={16}/> {listening?"Detener dictado":"Dictar en directo"}</button><span>{source.length}/5000</span></div></div>
     <div className="panel result"><label>TRADUCCIÓN</label><div className="output">{busy?"Recibiendo traducción…":translation||"Tu traducción aparecerá aquí…"}</div><div className="actions"><button disabled={!translation||busy} onClick={()=>speak(translation)}><Volume2 size={16}/> Escuchar</button><button disabled={!translation||busy} onClick={()=>navigator.clipboard.writeText(translation)}><Copy size={16}/> Copiar</button></div></div></div>
    {error&&<p className="error">{error}</p>}<div className="submit"><span>La traducción aparece progresivamente; el contenido final no se modifica.</span><button disabled={busy||!source.trim()} onClick={translate}>{busy?"Traduciendo…":"Traducir ahora"} <Sparkles size={16}/></button></div>
   </section>:<section className="learning"><h2>Tu historial de aprendizaje</h2><p>Las traducciones que practiques aparecerán aquí para repasarlas.</p>{history.length?history.map((h,i)=><article key={i}><small>{new Date(h.date).toLocaleString()}</small><p>{h.source}</p><b>{h.translation}</b><button onClick={()=>speak(h.translation)}><Volume2 size={15}/> Escuchar</button></article>):<div className="empty">Todavía no hay traducciones. Empieza con una frase sencilla.</div>}</section>}
