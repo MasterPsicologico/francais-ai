@@ -63,9 +63,9 @@ export default function TranslatorApp() {
     while(pendingSpeech.trim()){
      const sentence=pendingSpeech.match(/^.*?[.!?…](?:["'»)]*)\s+/s);
      if(sentence){const part=sentence[0].trim();pendingSpeech=pendingSpeech.slice(sentence[0].length);speakFragment(part,speechLanguage);continue;}
-     if(pendingSpeech.length>=130){
-      const cut=pendingSpeech.lastIndexOf(" ",130);
-      if(cut>=85){const part=pendingSpeech.slice(0,cut).trim();pendingSpeech=pendingSpeech.slice(cut+1);speakFragment(part,speechLanguage);continue;}
+     if(pendingSpeech.length>=85){
+      const cut=pendingSpeech.lastIndexOf(" ",85);
+      if(cut>=50){const part=pendingSpeech.slice(0,cut).trim();pendingSpeech=pendingSpeech.slice(cut+1);speakFragment(part,speechLanguage);continue;}
      }
      if(final){const part=pendingSpeech.trim();pendingSpeech="";if(part)speakFragment(part,speechLanguage);}
      break;
