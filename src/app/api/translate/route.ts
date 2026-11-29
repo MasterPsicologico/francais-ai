@@ -13,6 +13,7 @@ export async function POST(request: NextRequest) {
   if (!text) return NextResponse.json({ error: "Escribe un texto para traducir." }, { status: 400 });
   if (text.length > 5000) return NextResponse.json({ error: "Máximo 5.000 caracteres." }, { status: 413 });
 
+  const upstreamStarted = performance.now();
   const upstream = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
    method: "POST",
    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
