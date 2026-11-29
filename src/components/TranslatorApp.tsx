@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
-import { ArrowLeftRight, BookOpen, Copy, Languages, Mic, Volume2, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeftRight, BookOpen, Copy, Languages, Mic, Volume2, Sparkles, RefreshCw } from "lucide-react";
 
 type Direction = "es-fr" | "fr-es";
 type Saved = { source: string; translation: string; date: number };
@@ -29,16 +29,34 @@ export default function TranslatorApp() {
  const [history,setHistory]=useState<Saved[]>([]);
  const [tab,setTab]=useState<"translate"|"learn">("translate");
  const [listening,setListening]=useState(false);
+ const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
+ const [selectedVoiceURI,setSelectedVoiceURI]=useState("");
+ const [speechRate,setSpeechRate]=useState(0.9);
 
- useEffect(()=>{try{setHistory(JSON.parse(localStorage.getItem("francais-ai-history")||"[]"));}catch{}},[]);
+ useEffect(()=>{try{setHistory(JSON.parse(localStorage.getItem("francais-ai-history")||"[]"));setSelectedVoiceURI(localStorage.getItem("francais-ai-voice")||"");const savedRate=Number(localStorage.getItem("francais-ai-rate"));if(savedRate>=0.6&&savedRate<=1.2)setSpeechRate(savedRate);}catch{}},[]);
  useEffect(()=>{localStorage.setItem("francais-ai-history",JSON.stringify(history));},[history]);
+ useEffect(()=>{localStorage.setItem("francais-ai-voice",selectedVoiceURI);},[selectedVoiceURI]);
+ useEffect(()=>{localStorage.setItem("francais-ai-rate",String(speechRate));},[speechRate]);
+ useEffect(()=>{
+  if(!("speechSynthesis" in window))return;
+  const refresh=()=>setVoices(window.speechSynthesis.getVoices());
+  refresh();
+  window.speechSynthesis.addEventListener("voiceschanged",refresh);
+  return ()=>window.speechSynthesis.removeEventListener("voiceschanged",refresh);
+ },[]);
 
  const target=direction==="es-fr"?"fr-FR":"es-ES";
+ const matchingVoices=useMemo(()=>voices.filter(v=>v.lang.toLowerCase().startsWith(target.slice(0,2).toLowerCase())),[voices,target]);
+ const selectedVoice=matchingVoices.find(v=>v.voiceURI===selectedVoiceURI)||matchingVoices.find(v=>v.default)||matchingVoices[0];
  function speak(value:string, language=target){
   if(!value.trim()||!("speechSynthesis" in window))return;
   window.speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(value);
-  u.lang=language;u.rate=.88;window.speechSynthesis.speak(u);
+  u.lang=language;u.rate=speechRate;
+  const voiceForLanguage=language.startsWith("fr")?voices.filter(v=>v.lang.toLowerCase().startsWith("fr")):voices.filter(v=>v.lang.toLowerCase().startsWith("es"));
+  const chosen=voiceForLanguage.find(v=>v.voiceURI===selectedVoiceURI)||voiceForLanguage.find(v=>v.default)||voiceForLanguage[0];
+  if(chosen)u.voice=chosen;
+  window.speechSynthesis.speak(u);
  }
  async function translateText(text:string, playAudio=false){
   const cleanText=text.trim();
@@ -95,6 +113,17 @@ export default function TranslatorApp() {
     <div className="panel"><label>ESCRIBE O DICTA</label><textarea value={source} onChange={e=>setSource(e.target.value)} placeholder="Escribe aquí lo que quieres traducir…"/><div className="actions"><button onClick={dictate} disabled={listening||busy}><Mic size={16}/> {listening?"Escuchando…":"Dictar y traducir"}</button><span>{source.length}/5000</span></div></div>
     <div className="panel result"><label>TRADUCCIÓN</label><div className="output">{busy?"Traduciendo tu mensaje…":translation||"Tu traducción aparecerá aquí…"}</div><div className="actions"><button disabled={!translation} onClick={()=>speak(translation)}><Volume2 size={16}/> Escuchar</button><button disabled={!translation} onClick={()=>navigator.clipboard.writeText(translation)}><Copy size={16}/> Copiar</button></div></div>
    </div>
+   <section className="voice-settings">
+    <div className="voice-heading"><div><strong><Volume2 size={17}/> Configuración de voz</strong><small>Selecciona una voz instalada en tu dispositivo</small></div><button type="button" className="refresh-voices" onClick={()=>setVoices(window.speechSynthesis.getVoices())} aria-label="Actualizar voces"><RefreshCw size={16}/></button></div>
+    <label htmlFor="voice-select">VOZ PARA {direction==="es-fr"?"FRANCÉS":"ESPAÑOL"}</label>
+    <select id="voice-select" value={selectedVoice?.voiceURI||""} onChange={e=>setSelectedVoiceURI(e.target.value)}>
+     {matchingVoices.length===0?<option value="">No se detectaron voces instaladas</option>:matchingVoices.map(v=><option key={v.voiceURI} value={v.voiceURI}>{v.name} · {v.lang}{v.default?" · Predeterminada":""}</option>)}
+    </select>
+    {matchingVoices.length===0&&<p className="voice-hint">Instala una voz de {direction==="es-fr"?"francés":"español"} en los ajustes de texto a voz de Android y pulsa actualizar.</p>}
+    <div className="voice-rate"><label htmlFor="speech-rate">VELOCIDAD DE PRONUNCIACIÓN</label><div><input id="speech-rate" type="range" min="0.6" max="1.2" step="0.05" value={speechRate} onChange={e=>setSpeechRate(Number(e.target.value))}/><span>{speechRate.toFixed(2)}×</span></div></div>
+    <button type="button" className="test-voice" onClick={()=>speak(direction==="es-fr"?"Bonjour ! Comment allez-vous ?":"¡Hola! ¿Cómo estás?")}><Volume2 size={16}/> Probar voz seleccionada</button>
+    <p className="voice-hint">Las voces disponibles dependen del navegador y de los paquetes de voz instalados en tu teléfono.</p>
+   </section>
    {error&&<p className="error">{error}</p>}
    <div className="submit"><span>El dictado se traduce y reproduce automáticamente al terminar de hablar.</span><button disabled={busy||!source.trim()} onClick={translate}>{busy?"Traduciendo…":"Traducir ahora"} <Sparkles size={16}/></button></div>
   </section>:<section className="learning"><h2>Tu historial de aprendizaje</h2><p>Las traducciones que practiques aparecerán aquí para repasarlas.</p>{history.length?history.map((h,i)=><article key={i}><small>{new Date(h.date).toLocaleString()}</small><p>{h.source}</p><b>{h.translation}</b><button onClick={()=>speak(h.translation)}><Volume2 size={15}/> Escuchar</button></article>):<div className="empty">Todavía no hay traducciones. Empieza con una frase sencilla.</div>}</section>}
