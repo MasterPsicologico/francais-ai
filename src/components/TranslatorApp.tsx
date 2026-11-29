@@ -30,6 +30,7 @@ export default function TranslatorApp() {
  }
  const [listening,setListening]=useState(false);
  const [activeRecognition,setActiveRecognition]=useState<SpeechRecognitionLike|null>(null);
+ const manuallyStoppedRef=useRef(false);
  const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
  const [voiceChoices,setVoiceChoices]=useState<Record<string,string>>({fr:"",es:""});
  const [speechRate,setSpeechRate]=useState(1);
@@ -119,8 +120,9 @@ export default function TranslatorApp() {
  }
  function translate(){void translateText(source,true);}
  function swap(){setDirection(d=>d==="es-fr"?"fr-es":"es-fr");setSource(translation);setTranslation(source);}
- function stopDictation(){manuallyStopped=true;window.speechSynthesis?.cancel();activeRecognition?.stop();}
+ function stopDictation(){manuallyStoppedRef.current=true;window.speechSynthesis?.cancel();activeRecognition?.stop();setListening(false);logDiagnostic("Dictado detenido","El usuario detuvo manualmente el micrófono.");}
  function dictate(){
+  manuallyStoppedRef.current=false;
   const speechWindow=window as WindowWithSpeechRecognition;const Recognition=speechWindow.SpeechRecognition||speechWindow.webkitSpeechRecognition;
   if(!Recognition){setError("El dictado en tiempo real no está disponible en este navegador. Prueba con Chrome.");return;}
   setError("");setSource("");setTranslation("");playUiCue("start");
@@ -130,7 +132,7 @@ export default function TranslatorApp() {
   let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;
   let requestRunning=false;let pendingText="";let stopped=false;let requestNumber=0;
   const languageDirection=direction;const speechLanguage=direction==="es-fr"?"fr-FR":"es-ES";
-  let speakingTranslation=false;let manuallyStopped=false;
+  let speakingTranslation=false;
   const speakWithoutListening=(value:string)=>{
    if(!value.trim()||!("speechSynthesis" in window))return;
    speakingTranslation=true;
@@ -177,6 +179,8 @@ export default function TranslatorApp() {
    latestTranscript=clean;setSource(clean);logDiagnostic("Texto reconocido","Transcripción actualizada ("+clean.length+" caracteres).");scheduleTranslation(clean);
   };
   rec.onerror=(event)=>{
+   if(manuallyStoppedRef.current){setListening(false);setActiveRecognition(null);return;}
+   if(speakingTranslation)return;
    stopped=true;setListening(false);setActiveRecognition(null);playUiCue("stop");logDiagnostic("Error de reconocimiento",event.error||"Error desconocido","error");
    setError(event.error==="not-allowed"?"Permite el acceso al micrófono para usar el dictado.":event.error==="no-speech"?"No se detectó voz. Puedes volver a intentarlo.":"Se interrumpió el reconocimiento de voz. Inténtalo de nuevo.");
    if(timer)clearTimeout(timer);if(latestTranscript.trim())scheduleTranslation(latestTranscript,true);
