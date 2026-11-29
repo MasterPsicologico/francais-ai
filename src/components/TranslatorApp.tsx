@@ -4,7 +4,7 @@ import { ArrowLeftRight, BookOpen, Copy, Languages, Mic, Volume2, Sparkles, Refr
 
 type Direction = "es-fr" | "fr-es";
 type Saved = { source: string; translation: string; date: number };
-type SpeechRecognitionResultLike = { readonly 0: { readonly transcript: string } };
+type SpeechRecognitionResultLike = { readonly 0: { readonly transcript: string }; readonly isFinal: boolean };
 type SpeechRecognitionEventLike = { readonly results: ArrayLike<SpeechRecognitionResultLike> };
 type SpeechRecognitionErrorLike = { readonly error?: string };
 type SpeechRecognitionLike = { lang: string; onresult: ((event: SpeechRecognitionEventLike) => void) | null; onend: (() => void) | null; onerror: ((event: SpeechRecognitionErrorLike) => void) | null; start: () => void };
@@ -90,12 +90,74 @@ export default function TranslatorApp() {
  function swap(){setDirection(d=>d==="es-fr"?"fr-es":"es-fr");setSource(translation);setTranslation(source);}
  function dictate(){
   const speechWindow=window as WindowWithSpeechRecognition;const Recognition=speechWindow.SpeechRecognition||speechWindow.webkitSpeechRecognition;
-  if(!Recognition){setError("El dictado no está disponible en este navegador. Prueba con Chrome.");return;}
-  setError("");const rec=new Recognition();let spokenText="";rec.lang=direction==="es-fr"?"es-ES":"fr-FR";
-  rec.onresult=(event)=>{const last=event.results[event.results.length-1]?.[0]?.transcript||"";if(last)spokenText=last;setSource(spokenText);};
-  rec.onerror=(event)=>{setListening(false);setError(event.error==="not-allowed"?"Permite el acceso al micrófono para usar el dictado.":"No se pudo reconocer la voz. Inténtalo de nuevo.");};
-  rec.onend=()=>{setListening(false);if(spokenText.trim())void translateText(spokenText,true);};
-  setListening(true);try{rec.start();}catch{setListening(false);setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
+  if(!Recognition){setError("El dictado en tiempo real no está disponible en este navegador. Prueba con Chrome.");return;}
+  setError("");setSource("");setTranslation("");
+  const rec=new Recognition();rec.lang=direction==="es-fr"?"es-ES":"fr-FR";
+  rec.continuous=true;rec.interimResults=true;
+  let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;
+  let requestRunning=false;let pendingText="";let stopped=false;let requestNumber=0;
+  const languageDirection=direction;
+  const runLiveTranslation=async(text:string)=>{
+   if(!text.trim()||text===lastRequested)return;
+   lastRequested=text;requestRunning=true;const thisRequest=++requestNumber;
+   try{
+    const response=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,direction:languageDirection})});
+    if(!response.ok){const d=await response.json().catch(()=>({}));throw new Error(d.error||"Error de traducción");}
+    if(!response.body)throw new Error("El navegador no pudo recibir la traducción.");
+    const reader=response.body.getReader();const decoder=new TextDecoder();let result="";
+    while(true){
+     const {value,done}=await reader.read();if(done)break;
+     result+=decoder.decode(value,{stream:true});
+     if(thisRequest===requestNumber)setTranslation(result);
+    }
+    result+=decoder.decode();
+    if(thisRequest===requestNumber&&result.trim())setTranslation(result);
+   }catch(e){
+    if(thisRequest===requestNumber&&!stopped)setError(e instanceof Error?e.message:"No se pudo traducir en directo.");
+   }finally{
+    requestRunning=false;
+    if(pendingText&&pendingText!==lastRequested){
+     const next=pendingText;pendingText="";
+     void runLiveTranslation(next);
+    }else if(stopped&&latestTranscript.trim()&&latestTranscript!==lastRequested){
+     void runLiveTranslation(latestTranscript);
+    }
+   }
+  };
+  const scheduleTranslation=(text:string,immediate=false)=>{
+   if(!text.trim())return;
+   if(timer)clearTimeout(timer);
+   if(requestRunning){pendingText=text;return;}
+   timer=setTimeout(()=>{timer=undefined;void runLiveTranslation(text);},immediate?0:350);
+  };
+  rec.onresult=(event)=>{
+   let transcript="";
+   for(let i=0;i<event.results.length;i++){
+    const item=event.results[i];const wordText=item?.[0]?.transcript||"";
+    if(wordText)transcript+=wordText;
+   }
+   const clean=transcript.trim();
+   if(!clean)return;
+   latestTranscript=clean;setSource(clean);
+   // Interim hypotheses update the source immediately; the target translation
+   // is refreshed continuously, with a short debounce to avoid one API call per phoneme.
+   scheduleTranslation(clean);
+  };
+  rec.onerror=(event)=>{
+   stopped=true;setListening(false);
+   setError(event.error==="not-allowed"?"Permite el acceso al micrófono para usar el dictado.":event.error==="no-speech"?"No se detectó voz. Puedes volver a intentarlo.":"Se interrumpió el reconocimiento de voz. Inténtalo de nuevo.");
+   if(timer)clearTimeout(timer);
+   if(latestTranscript.trim())scheduleTranslation(latestTranscript,true);
+  };
+  rec.onend=()=>{
+   setListening(false);stopped=true;
+   if(timer)clearTimeout(timer);
+   if(latestTranscript.trim()){
+    if(requestRunning)pendingText=latestTranscript;
+    else if(latestTranscript!==lastRequested)void runLiveTranslation(latestTranscript);
+   }
+  };
+  setListening(true);try{rec.start();}catch{stopped=true;setListening(false);setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
  }
 
  return <main className="app">
