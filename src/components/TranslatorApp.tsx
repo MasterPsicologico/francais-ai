@@ -119,7 +119,7 @@ export default function TranslatorApp() {
  }
  function translate(){void translateText(source,true);}
  function swap(){setDirection(d=>d==="es-fr"?"fr-es":"es-fr");setSource(translation);setTranslation(source);}
- function stopDictation(){activeRecognition?.stop();}
+ function stopDictation(){manuallyStopped=true;window.speechSynthesis?.cancel();activeRecognition?.stop();}
  function dictate(){
   const speechWindow=window as WindowWithSpeechRecognition;const Recognition=speechWindow.SpeechRecognition||speechWindow.webkitSpeechRecognition;
   if(!Recognition){setError("El dictado en tiempo real no está disponible en este navegador. Prueba con Chrome.");return;}
@@ -130,6 +130,20 @@ export default function TranslatorApp() {
   let latestTranscript="";let lastRequested="";let timer:ReturnType<typeof setTimeout>|undefined;
   let requestRunning=false;let pendingText="";let stopped=false;let requestNumber=0;
   const languageDirection=direction;const speechLanguage=direction==="es-fr"?"fr-FR":"es-ES";
+  let speakingTranslation=false;let manuallyStopped=false;
+  const speakWithoutListening=(value:string)=>{
+   if(!value.trim()||!("speechSynthesis" in window))return;
+   speakingTranslation=true;
+   try{rec.stop();}catch{}
+   const utterance=new SpeechSynthesisUtterance(value);const key=speechLanguage.toLowerCase().startsWith("fr")?"fr":"es";utterance.lang=speechLanguage;utterance.rate=speechRate;
+   const available=voices.filter(v=>v.lang.toLowerCase().startsWith(key));const chosen=available.find(v=>v.voiceURI===voiceChoices[key])||available.find(v=>v.default)||available[0];if(chosen)utterance.voice=chosen;
+   logDiagnostic("Audio de traducción","Se pausa el micrófono para evitar que reconozca su propia traducción.");
+   utterance.onstart=()=>logDiagnostic("Audio iniciado","Se reproduce la traducción con el micrófono pausado.","success");
+   const resume=()=>{speakingTranslation=false;if(!manuallyStopped){try{rec.start();setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono reanudado","El micrófono vuelve a escuchar el idioma original.","success");}catch(e){setListening(false);setActiveRecognition(null);logDiagnostic("No se pudo reanudar el micrófono",e instanceof Error?e.message:"Error al reanudar","warning");}}};
+   utterance.onend=()=>{logDiagnostic("Audio finalizado","Terminó la reproducción; se reanuda la escucha del idioma original.","success");resume();};
+   utterance.onerror=(event)=>{logDiagnostic("Error de audio",event.error||"No se pudo reproducir la traducción.","error");resume();};
+   window.speechSynthesis.speak(utterance);
+  };
   const runLiveTranslation=async(text:string)=>{
    if(!text.trim()||text===lastRequested)return;
    lastRequested=text;requestRunning=true;const thisRequest=++requestNumber;const liveStarted=performance.now();
@@ -142,7 +156,7 @@ export default function TranslatorApp() {
     const reader=response.body.getReader();const decoder=new TextDecoder();let result="";let firstChunk=true;
     while(true){const {value,done}=await reader.read();if(done)break;const part=decoder.decode(value,{stream:true});if(!part)continue;result+=part;if(firstChunk){firstChunk=false;logDiagnostic("Primera traducción recibida","Comenzó a llegar el resultado de NVIDIA.","success",performance.now()-liveStarted);}if(thisRequest===requestNumber)setTranslation(result);}
     result+=decoder.decode();
-    if(thisRequest===requestNumber&&result.trim()){setTranslation(result);logDiagnostic("Traducción completada","Resultado recibido ("+result.length+" caracteres).","success",performance.now()-liveStarted);speak(result,speechLanguage);playUiCue("complete");}
+    if(thisRequest===requestNumber&&result.trim()){setTranslation(result);logDiagnostic("Traducción completada","Resultado recibido ("+result.length+" caracteres).","success",performance.now()-liveStarted);speakWithoutListening(result);playUiCue("complete");}
    }catch(e){if(thisRequest===requestNumber&&!stopped){const message=e instanceof Error?e.message:"No se pudo traducir en directo.";setError(message);logDiagnostic("Error de traducción",message,"error",performance.now()-liveStarted);}}
    finally{
     requestRunning=false;
@@ -168,6 +182,7 @@ export default function TranslatorApp() {
    if(timer)clearTimeout(timer);if(latestTranscript.trim())scheduleTranslation(latestTranscript,true);
   };
   rec.onend=()=>{
+   if(speakingTranslation||manuallyStopped)return;
    setListening(false);setActiveRecognition(null);stopped=true;playUiCue("stop");logDiagnostic("Pausa de voz detectada","El reconocimiento terminó y se envía automáticamente la transcripción.");
    if(timer)clearTimeout(timer);
    if(latestTranscript.trim()){if(requestRunning)pendingText=latestTranscript;else if(latestTranscript!==lastRequested)void runLiveTranslation(latestTranscript);}
