@@ -79,7 +79,7 @@ export default function TranslatorApp() {
    const queueReadySpeech=(final=false)=>{
     if(!playAudio||!("speechSynthesis" in window))return;
     while(pendingSpeech.trim()){
-     const sentence=pendingSpeech.match(/^.*?[.!?…](?:["'»)]*)\s+/s);
+     const sentence=pendingSpeech.match(/^[\s\S]*?[.!?…](?:["'»)]*)\s+/);
      if(sentence){const part=sentence[0].trim();pendingSpeech=pendingSpeech.slice(sentence[0].length);speakFragment(part,speechLanguage);continue;}
      if(pendingSpeech.length>=85){
       const cut=pendingSpeech.lastIndexOf(" ",85);
