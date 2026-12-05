@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createSilenceFinalizer } from "../src/lib/live-speech-timing.js";
+import { createSilenceFinalizer } from "../src/lib/live-speech-timing.mjs";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
