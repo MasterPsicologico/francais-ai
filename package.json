@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:live": "node scripts/test-live-speech.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
