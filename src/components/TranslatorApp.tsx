@@ -155,7 +155,7 @@ export default function TranslatorApp() {
      const {value,done}=await reader.read();if(done)break;
      const part=decoder.decode(value,{stream:true});if(!part)continue;result+=part;
      if(firstChunk){firstChunk=false;logDiagnostic("Primer fragmento de traducción","La traducción comenzó a llegar; el micrófono puede seguir activo.","success",performance.now()-liveStarted);}
-     if(thisRequest===requestNumber){setTranslation(result);queueStableSpeech(result,false);}
+     if(thisRequest===requestNumber){setTranslation(result);}
     }
     result+=decoder.decode();
     if(thisRequest===requestNumber&&result.trim()){
