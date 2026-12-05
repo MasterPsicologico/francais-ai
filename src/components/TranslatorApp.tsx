@@ -171,7 +171,7 @@ export default function TranslatorApp() {
      const {value,done}=await reader.read();if(done)break;
      const part=decoder.decode(value,{stream:true});if(!part)continue;result+=part;
      if(firstChunk){firstChunk=false;logDiagnostic("Primer fragmento de traducción","NVIDIA comenzó a transmitir la traducción mientras el micrófono sigue activo.","success",performance.now()-liveStarted);}
-     if(thisRequest===requestNumber)setTranslation(result);
+     if(thisRequest===requestNumber){setTranslation(result);queueStableSpeech(result,false);}
     }
     result+=decoder.decode();
     if(thisRequest===requestNumber&&result.trim()){
@@ -193,12 +193,12 @@ export default function TranslatorApp() {
    pendingText=text;pendingFinal=pendingFinal||final;
    if(requestRunning){return;}
    if(timer)clearTimeout(timer);
-   timer=window.setTimeout(()=>{timer=undefined;void pumpTranslation();},immediate?0:liveDebounceMs);
+   timer=setTimeout(()=>{timer=undefined;void pumpTranslation();},immediate?0:liveDebounceMs);
   };
   const restartRecognition=()=>{
    if(manuallyStoppedRef.current||fatalRecognitionError)return;
    try{rec.start();setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono reanudado","El reconocimiento continúa después de una pausa del navegador.","success");}
-   catch{window.setTimeout(()=>{if(manuallyStoppedRef.current||fatalRecognitionError)return;try{rec.start();setListening(true);setActiveRecognition(rec);}catch(e){logDiagnostic("No se pudo reanudar el micrófono",e instanceof Error?e.message:"Error al reanudar","warning");}},250);}
+   catch{setTimeout(()=>{if(manuallyStoppedRef.current||fatalRecognitionError)return;try{rec.start();setListening(true);setActiveRecognition(rec);}catch(e){logDiagnostic("No se pudo reanudar el micrófono",e instanceof Error?e.message:"Error al reanudar","warning");}},250);}
   };
   rec.onresult=(event)=>{
    let transcript="";
