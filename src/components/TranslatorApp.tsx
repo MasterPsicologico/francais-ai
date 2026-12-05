@@ -138,7 +138,7 @@ export default function TranslatorApp() {
   };
   const queueStableSpeech=(value:string,final=false)=>{
    if(!value.trim()||!("speechSynthesis" in window))return;
-   const normalized=value.replace(/\\s+/g," ").trim();
+   const normalized=value.replace(/\s+/g," ").trim();
    const words=normalized.split(" ");
    const stable=final?normalized:words.length>1?words.slice(0,-1).join(" "):"";
    if(!stable)return;
