@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { createSilenceFinalizer } from "../src/lib/live-speech-timing.mjs";
+import { getTranslationLanguagePair } from "../src/lib/translation-language-pair.mjs";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function run() {
+  assert.equal(getTranslationLanguagePair("es-fr"), "es-us-en>en-fr", "Spanish to French must use supported English pivot pairs");
+  assert.equal(getTranslationLanguagePair("fr-es"), "fr-en>en-es-us", "French to Spanish must use supported English pivot pairs");
   let finalized = 0;
   const detector = createSilenceFinalizer(() => finalized++, 80);
 
