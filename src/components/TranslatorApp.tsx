@@ -22,7 +22,7 @@ export default function TranslatorApp() {
  const [history,setHistory]=useState<Saved[]>([]);
  const [tab,setTab]=useState<"translate"|"learn"|"diagnostics">("translate");
  const [diagnostics,setDiagnostics]=useState<DiagnosticEvent[]>([]);
- const [liveDebounceMs,setLiveDebounceMs]=useState(120);
+ const [liveDebounceMs,setLiveDebounceMs]=useState(40);
  const [sessionStarted]=useState(()=>Date.now());
  const [diagnosticCounter,setDiagnosticCounter]=useState(0);
  function logDiagnostic(stage:string,detail:string,level:DiagnosticEvent["level"]="info",duration?:number){
@@ -237,7 +237,7 @@ export default function TranslatorApp() {
    logDiagnostic("Reinicio del reconocimiento","El navegador cerró un ciclo de escucha; se reanuda sin finalizar la sesión.");
    restartRecognition();
   };
-  setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono activo","Traducción provisional con espera de 180 ms y cierre automático tras 2 segundos sin voz.","success");
+  setListening(true);setActiveRecognition(rec);logDiagnostic("Micrófono activo","Traducción progresiva con espera de 40 ms y cierre automático tras 2 segundos sin voz.","success");
   try{rec.start();}catch{fatalRecognitionError=true;silenceFinalizer.cancel();setListening(false);setActiveRecognition(null);playUiCue("stop");setError("No se pudo iniciar el micrófono. Inténtalo otra vez.");}
  }
  return <main className="app">
@@ -253,13 +253,13 @@ export default function TranslatorApp() {
    </section>
    <div className="langbar"><strong>{direction==="es-fr"?"🇪🇸 Español":"🇫🇷 Français"}</strong><button className="swap" onClick={swap} aria-label="Intercambiar idiomas"><ArrowLeftRight/></button><strong>{direction==="es-fr"?"🇫🇷 Français":"🇪🇸 Español"}</strong></div>
    <div className="panels"><div className="panel"><label>ESCRIBE O DICTA</label><textarea value={source} onChange={e=>setSource(e.target.value)} placeholder="Escribe aquí lo que quieres traducir…"/><div className="actions"><button onClick={listening?stopDictation:dictate} disabled={busy&&!listening}><Mic size={16}/> Dictar en directo</button><span>{source.length}/5000</span></div></div>
-    <div className="panel result"><label>TRADUCCIÓN</label><div className="output">{busy?"Recibiendo traducción…":translation||"Tu traducción aparecerá aquí…"}</div><div className="actions"><button disabled={!translation||busy} onClick={()=>speak(translation)}><Volume2 size={16}/> Escuchar</button><button disabled={!translation||busy} onClick={()=>navigator.clipboard.writeText(translation)}><Copy size={16}/> Copiar</button></div></div></div>
+    <div className="panel result"><label>TRADUCCIÓN</label><div className="output">{translation|| (busy?"Recibiendo traducción…":"Tu traducción aparecerá aquí…")}</div><div className="actions"><button disabled={!translation||busy} onClick={()=>speak(translation)}><Volume2 size={16}/> Escuchar</button><button disabled={!translation||busy} onClick={()=>navigator.clipboard.writeText(translation)}><Copy size={16}/> Copiar</button></div></div></div>
    {error&&<p className="error">{error}</p>}<div className="submit"><span>La traducción aparece progresivamente; el contenido final no se modifica.</span><button disabled={busy||!source.trim()} onClick={translate}>{busy?"Traduciendo…":"Traducir ahora"} <Sparkles size={16}/></button></div>
   </section>:tab==="learn"?<section className="learning"><h2>Tu historial de aprendizaje</h2><p>Las traducciones que practiques aparecerán aquí para repasarlas.</p>{history.length?history.map((h,i)=><article key={i}><small>{new Date(h.date).toLocaleString()}</small><p>{h.source}</p><b>{h.translation}</b><button onClick={()=>speak(h.translation)}><Volume2 size={15}/> Escuchar</button></article>):<div className="empty">Todavía no hay traducciones. Empieza con una frase sencilla.</div>}</section>:null}
   {tab==="diagnostics"?<section className="diagnostics">
    <div className="diagnostics-head"><div><span className="eyebrow"><Activity size={14}/> MONITOR DE RENDIMIENTO</span><h2>Diagnóstico inteligente</h2><p>Registro técnico de reconocimiento, red, traducción y reproducción durante esta sesión.</p></div><button onClick={()=>setDiagnostics([])}><Trash2 size={15}/> Limpiar registro</button></div>
    <div className="diagnostic-metrics"><article><small>EVENTOS REGISTRADOS</small><strong>{diagnosticCounter}</strong></article><article><small>ESTADO DEL MICRÓFONO</small><strong>{listening?"Activo":"Inactivo"}</strong></article><article><small>AJUSTE DE ACTUALIZACIÓN</small><strong>{liveDebounceMs} ms</strong></article><article><small>TIEMPO DE SESIÓN</small><strong>{Math.round((Date.now()-sessionStarted)/1000)} s</strong></article></div>
-   <div className="diagnostic-advice"><strong>Optimización automática controlada</strong><p>El sistema registra los tiempos y adapta la espera entre actualizaciones para evitar saturar la API. No cambia el modelo ni modifica código de producción.</p><div className="diagnostic-actions"><button onClick={()=>setLiveDebounceMs(v=>Math.max(40,v-20))}>Más frecuente</button><button onClick={()=>setLiveDebounceMs(v=>Math.min(500,v+20))}>Menos solicitudes</button><button onClick={()=>setLiveDebounceMs(120)}>Restablecer</button></div></div>
+   <div className="diagnostic-advice"><strong>Optimización automática controlada</strong><p>El sistema registra los tiempos y adapta la espera entre actualizaciones para evitar saturar la API. No cambia el modelo ni modifica código de producción.</p><div className="diagnostic-actions"><button onClick={()=>setLiveDebounceMs(v=>Math.max(40,v-20))}>Más frecuente</button><button onClick={()=>setLiveDebounceMs(v=>Math.min(500,v+20))}>Menos solicitudes</button><button onClick={()=>setLiveDebounceMs(40)}>Restablecer</button></div></div>
    <div className="diagnostic-log-head"><strong>Registro de actividad</strong><span>{diagnostics.length} eventos visibles · máximo 150</span></div>
    <div className="diagnostic-log">{diagnostics.length?diagnostics.map(item=><article key={item.id} className={"diagnostic-event "+item.level}><div className="diagnostic-event-top"><strong>{item.stage}</strong><time>{item.at}</time></div><p>{item.detail}</p><small>+{(item.elapsed/1000).toFixed(1)} s desde inicio{item.duration!==undefined?" · Duración: "+Math.round(item.duration)+" ms":""}</small></article>):<div className="diagnostic-empty">Aún no hay actividad registrada. Inicia una traducción o un dictado y aquí aparecerá cada etapa.</div>}</div>
    <button className="diagnostic-export" onClick={()=>navigator.clipboard.writeText(JSON.stringify({sessionStarted:new Date(sessionStarted).toISOString(),liveDebounceMs,events:diagnostics},null,2))}>Copiar informe técnico</button>
