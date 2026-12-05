@@ -1,3 +1,3 @@
 export function getTranslationLanguagePair(direction) {
-  return direction === "fr-es" ? "fr-es-us" : "es-us-fr";
+  return direction === "fr-es" ? "fr-en>en-es-us" : "es-us-en>en-fr";
 }
