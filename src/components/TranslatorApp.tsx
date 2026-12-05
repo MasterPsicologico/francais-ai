@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { createSilenceFinalizer } from "../lib/live-speech-timing";
+import { createSilenceFinalizer } from "../lib/live-speech-timing.mjs";
 import { ArrowLeftRight, BookOpen, Copy, Languages, Mic, Volume2, Sparkles, RefreshCw, SlidersHorizontal, Activity, Trash2 } from "lucide-react";
 
 type Direction = "es-fr" | "fr-es";
@@ -22,7 +22,7 @@ export default function TranslatorApp() {
  const [history,setHistory]=useState<Saved[]>([]);
  const [tab,setTab]=useState<"translate"|"learn"|"diagnostics">("translate");
  const [diagnostics,setDiagnostics]=useState<DiagnosticEvent[]>([]);
- const [liveDebounceMs,setLiveDebounceMs]=useState(100);
+ const [liveDebounceMs,setLiveDebounceMs]=useState(120);
  const [sessionStarted]=useState(()=>Date.now());
  const [diagnosticCounter,setDiagnosticCounter]=useState(0);
  function logDiagnostic(stage:string,detail:string,level:DiagnosticEvent["level"]="info",duration?:number){
@@ -166,8 +166,8 @@ export default function TranslatorApp() {
    if(activeRequests>=2||!pendingText.trim())return;
    const text=pendingText;const isFinal=pendingFinal;pendingText="";pendingFinal=false;
    if(text===lastRequested){
-    if(isFinal&&lastResult){setTranslation(lastResult);queueStableSpeech(lastResult,true);saveFinalResult(text,lastResult);}
-    return;
+    if(isFinal&&lastResult){setTranslation(lastResult);queueStableSpeech(lastResult,true);saveFinalResult(text,lastResult);return;}
+    if(!isFinal)return;
    }
    activeRequests++;lastRequested=text;const thisRequest=++requestNumber;const liveStarted=performance.now();
    logDiagnostic(isFinal?"Envío inmediato al finalizar el habla":"Actualización de traducción en directo","Se envían "+text.length+" caracteres; máximo 2 solicitudes simultáneas para no bloquear la actualización más reciente.");
@@ -202,7 +202,7 @@ export default function TranslatorApp() {
    if(!text.trim())return;
    pendingText=text;pendingFinal=pendingFinal||final;
    if(timer)clearTimeout(timer);
-   timer=setTimeout(()=>{timer=undefined;void pumpTranslation();},immediate?0:180);
+   timer=setTimeout(()=>{timer=undefined;void pumpTranslation();},immediate?0:liveDebounceMs);
   };
   const restartRecognition=()=>{
    if(manuallyStoppedRef.current||fatalRecognitionError)return;
@@ -216,7 +216,7 @@ export default function TranslatorApp() {
    const clean=transcript.trim();if(!clean||clean===latestTranscript)return;
    if(firstSpeechResult){firstSpeechResult=false;logDiagnostic("Primera transcripción","El navegador entregó el primer texto provisional.","success",performance.now()-recognitionStarted);}
    latestTranscript=clean;setSource(clean);
-   logDiagnostic("Texto reconocido en directo","Transcripción actualizada ("+clean.length+" caracteres); se programa traducción en 180 ms.");
+   logDiagnostic("Texto reconocido en directo","Transcripción actualizada ("+clean.length+" caracteres); se programa traducción en ${liveDebounceMs} ms.");
    scheduleTranslation(clean);
   };
   rec.onerror=(event)=>{
@@ -259,7 +259,7 @@ export default function TranslatorApp() {
   {tab==="diagnostics"?<section className="diagnostics">
    <div className="diagnostics-head"><div><span className="eyebrow"><Activity size={14}/> MONITOR DE RENDIMIENTO</span><h2>Diagnóstico inteligente</h2><p>Registro técnico de reconocimiento, red, traducción y reproducción durante esta sesión.</p></div><button onClick={()=>setDiagnostics([])}><Trash2 size={15}/> Limpiar registro</button></div>
    <div className="diagnostic-metrics"><article><small>EVENTOS REGISTRADOS</small><strong>{diagnosticCounter}</strong></article><article><small>ESTADO DEL MICRÓFONO</small><strong>{listening?"Activo":"Inactivo"}</strong></article><article><small>AJUSTE DE ACTUALIZACIÓN</small><strong>{liveDebounceMs} ms</strong></article><article><small>TIEMPO DE SESIÓN</small><strong>{Math.round((Date.now()-sessionStarted)/1000)} s</strong></article></div>
-   <div className="diagnostic-advice"><strong>Optimización automática controlada</strong><p>El sistema registra los tiempos y adapta la espera entre actualizaciones para evitar saturar la API. No cambia el modelo ni modifica código de producción.</p><div className="diagnostic-actions"><button onClick={()=>setLiveDebounceMs(v=>Math.max(40,v-20))}>Más frecuente</button><button onClick={()=>setLiveDebounceMs(v=>Math.min(500,v+20))}>Menos solicitudes</button><button onClick={()=>setLiveDebounceMs(100)}>Restablecer</button></div></div>
+   <div className="diagnostic-advice"><strong>Optimización automática controlada</strong><p>El sistema registra los tiempos y adapta la espera entre actualizaciones para evitar saturar la API. No cambia el modelo ni modifica código de producción.</p><div className="diagnostic-actions"><button onClick={()=>setLiveDebounceMs(v=>Math.max(40,v-20))}>Más frecuente</button><button onClick={()=>setLiveDebounceMs(v=>Math.min(500,v+20))}>Menos solicitudes</button><button onClick={()=>setLiveDebounceMs(120)}>Restablecer</button></div></div>
    <div className="diagnostic-log-head"><strong>Registro de actividad</strong><span>{diagnostics.length} eventos visibles · máximo 150</span></div>
    <div className="diagnostic-log">{diagnostics.length?diagnostics.map(item=><article key={item.id} className={"diagnostic-event "+item.level}><div className="diagnostic-event-top"><strong>{item.stage}</strong><time>{item.at}</time></div><p>{item.detail}</p><small>+{(item.elapsed/1000).toFixed(1)} s desde inicio{item.duration!==undefined?" · Duración: "+Math.round(item.duration)+" ms":""}</small></article>):<div className="diagnostic-empty">Aún no hay actividad registrada. Inicia una traducción o un dictado y aquí aparecerá cada etapa.</div>}</div>
    <button className="diagnostic-export" onClick={()=>navigator.clipboard.writeText(JSON.stringify({sessionStarted:new Date(sessionStarted).toISOString(),liveDebounceMs,events:diagnostics},null,2))}>Copiar informe técnico</button>
