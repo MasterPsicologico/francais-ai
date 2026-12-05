@@ -1,1 +1,1 @@
-export function getTranslationLanguagePair(direction: "es-fr" | "fr-es"): "es-us-fr" | "fr-es-us";
+export function getTranslationLanguagePair(direction: "es-fr" | "fr-es"): "es-us-en>en-fr" | "fr-en>en-es-us";
