@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getTranslationLanguagePair } from "../../../lib/translation-language-pair.mjs";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 const MODEL = process.env.NVIDIA_TRANSLATION_MODEL || "nvidia/riva-translate-4b-instruct-v2";
@@ -9,7 +10,7 @@ export async function POST(request: NextRequest) {
   if (!apiKey) return NextResponse.json({ error: "Falta configurar NVIDIA_API_KEY en las variables de entorno del servidor." }, { status: 503 });
   const body = await request.json();
   const text = typeof body.text === "string" ? body.text.trim() : "";
-  const direction = body.direction === "fr-es" ? "fr-es-US" : "es-US-fr";
+  const direction = getTranslationLanguagePair(body.direction === "fr-es" ? "fr-es" : "es-fr");
   if (!text) return NextResponse.json({ error: "Escribe un texto para traducir." }, { status: 400 });
   if (text.length > 5000) return NextResponse.json({ error: "Máximo 5.000 caracteres." }, { status: 413 });
 
