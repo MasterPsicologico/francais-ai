@@ -216,7 +216,7 @@ export default function TranslatorApp() {
    const clean=transcript.trim();if(!clean||clean===latestTranscript)return;
    if(firstSpeechResult){firstSpeechResult=false;logDiagnostic("Primera transcripción","El navegador entregó el primer texto provisional.","success",performance.now()-recognitionStarted);}
    latestTranscript=clean;setSource(clean);
-   logDiagnostic("Texto reconocido en directo","Transcripción actualizada ("+clean.length+" caracteres); se programa traducción en ${liveDebounceMs} ms.");
+   logDiagnostic("Texto reconocido en directo","Transcripción actualizada ("+clean.length+" caracteres); se programa traducción en "+liveDebounceMs+" ms.");
    scheduleTranslation(clean);
   };
   rec.onerror=(event)=>{
