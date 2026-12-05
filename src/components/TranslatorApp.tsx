@@ -131,7 +131,7 @@ export default function TranslatorApp() {
   const rec=new Recognition();rec.lang=direction==="es-fr"?"es-ES":"fr-FR";
   const recognitionStarted=performance.now();let firstSpeechResult=true;logDiagnostic("Micrófono solicitado","Iniciando reconocimiento "+rec.lang+".");
   rec.continuous=true;rec.interimResults=true;
-  let latestTranscript="";let lastRequested="";let lastResult="";let lastSavedTranscript="";let timer:ReturnType<typeof setTimeout>|undefined;
+  let latestTranscript="";let lastRequested="";let lastResult="";let lastResultText="";let lastSavedTranscript="";let timer:ReturnType<typeof setTimeout>|undefined;
   let activeRequests=0;let pendingText="";let pendingFinal=false;let requestNumber=0;let fatalRecognitionError=false;let spokenTranslation="";
   const languageDirection=direction;const speechLanguage=direction==="es-fr"?"fr-FR":"es-ES";
   const silenceFinalizer=createSilenceFinalizer(()=>{
@@ -166,7 +166,7 @@ export default function TranslatorApp() {
    if(activeRequests>=2||!pendingText.trim())return;
    const text=pendingText;const isFinal=pendingFinal;pendingText="";pendingFinal=false;
    if(text===lastRequested){
-    if(isFinal&&lastResult){setTranslation(lastResult);queueStableSpeech(lastResult,true);saveFinalResult(text,lastResult);return;}
+    if(isFinal&&lastResult&&lastResultText===text){setTranslation(lastResult);queueStableSpeech(lastResult,true);saveFinalResult(text,lastResult);return;}
     if(!isFinal)return;
    }
    activeRequests++;lastRequested=text;const thisRequest=++requestNumber;const liveStarted=performance.now();
@@ -185,7 +185,7 @@ export default function TranslatorApp() {
     }
     result+=decoder.decode();
     if(thisRequest===requestNumber&&result.trim()){
-     lastResult=result.trim();setTranslation(lastResult);
+     lastResult=result.trim();lastResultText=text;setTranslation(lastResult);
      queueStableSpeech(lastResult,isFinal&&!pendingText.trim());
      if(isFinal)saveFinalResult(text,lastResult);
      logDiagnostic("Actualización en directo terminada","Traducción actualizada ("+lastResult.length+" caracteres).","success",performance.now()-liveStarted);
